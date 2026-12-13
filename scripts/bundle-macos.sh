@@ -1,10 +1,10 @@
 #!/bin/sh
 # Build "AppSwitchClaude.app" for both Apple Silicon and Intel Macs, and pack it into a
-# disk image that can be handed to another Mac.
+# disk image: the way to install it, on this Mac as on any other.
 #
 #   ./scripts/bundle-macos.sh
-#   open target/release/bundle/AppSwitchClaude.app     # run it on this Mac
-#   open dist/macos/AppSwitchClaude.dmg                # the file to pass on
+#   open dist/macos/AppSwitchClaude.dmg     # then drag the app into Applications, or open
+#                                           # it and click "Cài vào Applications"
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -25,8 +25,13 @@ for target in $TARGETS; do
     cargo build --release --target "$target"
 done
 
-APP="target/release/bundle/AppSwitchClaude.app"
+# The app is assembled in a folder Spotlight leaves alone (".noindex"): a launchable copy
+# here would show up in the Mac's list of apps next to the installed one, as a second,
+# soon outdated app of the same name.
+APP="target/release/bundle.noindex/AppSwitchClaude.app"
 VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+# Where earlier versions of this script left it, in plain sight of Spotlight.
+rm -rf target/release/bundle
 
 # Scratch space for the icon set and the disk image, removed again on the way out.
 WORK=$(mktemp -d)
