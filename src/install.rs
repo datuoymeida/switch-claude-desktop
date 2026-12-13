@@ -245,7 +245,12 @@ pub(crate) fn run(command: &mut Command) -> Result<()> {
         return Ok(());
     }
     let detail = String::from_utf8_lossy(&output.stderr);
-    anyhow::bail!("{}", detail.trim())
+    let detail = detail.trim();
+    // Some tools print nothing when they fail; the exit status is all there is then.
+    if detail.is_empty() {
+        anyhow::bail!("{:?} báo lỗi ({})", command.get_program(), output.status)
+    }
+    anyhow::bail!("{detail}")
 }
 
 /// Open the installed copy at `installed` once this process has exited (the account store
