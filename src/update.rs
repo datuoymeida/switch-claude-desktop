@@ -437,7 +437,7 @@ impl DiskImage {
         fs::create_dir_all(mount).with_context(|| format!("Không tạo được {}", mount.display()))?;
         install::run(
             Command::new("/usr/bin/hdiutil")
-                .args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-quiet"])
+                .args(["attach", "-nobrowse", "-readonly", "-noautoopen"])
                 .arg("-mountpoint")
                 .arg(mount)
                 .arg(dmg),
@@ -860,6 +860,24 @@ mod tests {
             .unwrap();
             assert_eq!(installed, apps.join("AppSwitchClaude.app"));
             assert_eq!(bundle_version(&installed), Some(version("9.9.9")));
+        }
+
+        #[test]
+        fn says_why_a_disk_image_could_not_be_opened() {
+            let tmp = tempfile::tempdir().unwrap();
+            let dmg = release_image(tmp.path(), "9.9.9");
+            // macOS will not attach the same image file twice.
+            let held = DiskImage::attach(&dmg, &tmp.path().join("first")).unwrap();
+            let target = Target::InstallInto(vec![tmp.path().join("Applications")]);
+            let error = install_from_dmg(&dmg, &version("9.9.9"), &target, &tmp.path().join("mnt"))
+                .unwrap_err();
+            let text = format!("{error:#}");
+            assert!(text.starts_with("Không mở được file tải về: "), "{text}");
+            assert!(
+                text.len() > "Không mở được file tải về: ".len() + 3,
+                "{text}"
+            );
+            drop(held);
         }
 
         #[test]
