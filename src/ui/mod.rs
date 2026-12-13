@@ -12,6 +12,7 @@ use eframe::egui::{
 
 use crate::cookies::SessionProbe;
 use crate::fsutil::now_unix;
+use crate::install::Location;
 use crate::store::MAX_LABEL_CHARS;
 use crate::switcher::{AccountView, LiveSession, Overview};
 use style::{Palette, bold};
@@ -66,6 +67,8 @@ pub enum Job {
         label: String,
     },
     OpenClaude,
+    /// Copy the running app into Applications (macOS).
+    Install,
 }
 
 impl Job {
@@ -75,7 +78,11 @@ impl Job {
             Job::SaveCurrent { force_quit, .. }
             | Job::AddAccount { force_quit }
             | Job::Switch { force_quit, .. } => *force_quit = true,
-            Job::Refresh | Job::Remove { .. } | Job::Rename { .. } | Job::OpenClaude => {}
+            Job::Refresh
+            | Job::Remove { .. }
+            | Job::Rename { .. }
+            | Job::OpenClaude
+            | Job::Install => {}
         }
         self
     }
@@ -101,6 +108,8 @@ pub enum Outcome {
     ClaudeStillRunning(Job),
     /// No login was found in Claude. The user decides whether to save anyway.
     NotLoggedIn(Job),
+    /// The app was copied into Applications and that copy starts once this window closes.
+    Installed(String),
 }
 
 struct Notice {
@@ -153,11 +162,26 @@ pub struct View {
     /// Name being typed for the account Claude is signed in to.
     new_label: String,
     dialog: Option<Dialog>,
+    /// Where the app runs from, when that is not an Applications folder.
+    uninstalled: Option<Location>,
+    /// The window should close: the installed copy takes over.
+    quit: bool,
 }
 
 impl View {
     pub fn is_busy(&self) -> bool {
         self.busy.is_some()
+    }
+
+    /// Tell the window where the app runs from (see [`crate::install`]). Anywhere but an
+    /// Applications folder, it offers to install the app.
+    pub fn set_location(&mut self, location: Option<Location>) {
+        self.uninstalled = location.filter(|location| *location != Location::Installed);
+    }
+
+    /// Whether the window should close now, to let the installed copy start.
+    pub fn wants_to_quit(&self) -> bool {
+        self.quit
     }
 
     pub fn set_overview(&mut self, overview: Result<Overview, String>) {
@@ -210,6 +234,14 @@ impl View {
             }
             Outcome::ClaudeStillRunning(job) => self.dialog = Some(Dialog::ForceQuit { job }),
             Outcome::NotLoggedIn(job) => self.dialog = Some(Dialog::NotLoggedIn { job }),
+            Outcome::Installed(text) => {
+                self.uninstalled = None;
+                self.quit = true;
+                self.notice = Some(Notice {
+                    text,
+                    is_error: false,
+                });
+            }
         }
     }
 
@@ -224,6 +256,8 @@ impl View {
             notice,
             new_label,
             dialog,
+            uninstalled,
+            quit: _,
         } = self;
 
         let bar = Frame::new()
@@ -244,6 +278,12 @@ impl View {
         });
         egui::CentralPanel::default().frame(body).show(ui, |ui| {
             header(ui, &palette, overview.as_ref());
+            if let Some(location) = uninstalled {
+                ui.add_enabled_ui(busy.is_none(), |ui| {
+                    install_card(ui, &palette, location, &mut job);
+                });
+                ui.add_space(6.0);
+            }
             if let Some(error) = load_error {
                 ui.colored_label(palette.bad, error.as_str());
             }
@@ -300,6 +340,38 @@ fn header(ui: &mut Ui, palette: &Palette, overview: Option<&Overview>) {
             }
         },
     );
+}
+
+/// The app runs from a copy that will not last: offer to install it.
+fn install_card(ui: &mut Ui, palette: &Palette, location: &Location, job: &mut Option<Job>) {
+    let text = match location {
+        Location::Installed => return,
+        Location::Volume => String::from(
+            "Ứng dụng đang chạy thẳng từ file .dmg nên chưa được cài. Bản này sẽ không còn khi \
+             ổ đĩa được đẩy ra hoặc khi khởi động lại máy.",
+        ),
+        Location::Translocated => String::from(
+            "macOS đang chạy ứng dụng từ một bản tạm vì nó chưa được chép vào Applications. \
+             Bản tạm này sẽ không còn sau khi khởi động lại máy.",
+        ),
+        Location::Elsewhere(folder) => format!(
+            "Ứng dụng đang chạy từ {} chứ không phải từ Applications, nên có thể không hiện \
+             trong danh sách ứng dụng của máy.",
+            folder.display()
+        ),
+    };
+    card(ui, palette, |ui| {
+        caption(ui, palette.warn, "CHƯA CÀI VÀO APPLICATIONS");
+        ui.add(Label::new(text).wrap());
+        ui.add_space(2.0);
+        if ui
+            .add(primary_button(palette, "Cài vào Applications"))
+            .on_hover_text("Chép ứng dụng vào Applications rồi mở lại từ đó")
+            .clicked()
+        {
+            *job = Some(Job::Install);
+        }
+    });
 }
 
 /// The account Claude is signed in to right now.

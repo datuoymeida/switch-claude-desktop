@@ -11,6 +11,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::{Job, Outcome, View, style};
+use crate::install;
 use crate::switcher::{OpError, Overview, Progress, SaveOptions, Switcher};
 
 /// How often the state of Claude is re-read while the window is idle.
@@ -30,6 +31,8 @@ pub struct App {
     worker: Option<JoinHandle<()>>,
     last_refresh_request: Instant,
     refresh_pending: bool,
+    /// The window has been asked to close.
+    closing: bool,
 }
 
 impl App {
@@ -45,13 +48,16 @@ impl App {
             .expect("the worker thread can be started");
 
         let _ = jobs.send(Job::Refresh);
+        let mut view = View::default();
+        view.set_location(install::running().map(|(_, location)| location));
         Self {
-            view: View::default(),
+            view,
             jobs: Some(jobs),
             events,
             worker: Some(worker),
             last_refresh_request: Instant::now(),
             refresh_pending: true,
+            closing: false,
         }
     }
 
@@ -78,6 +84,11 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.drain_events();
+        if self.view.wants_to_quit() && !self.closing {
+            // The installed copy starts as soon as this process has ended.
+            self.closing = true;
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+        }
 
         // Keep the picture current: Claude may be opened, closed or logged in at any time.
         let idle = !self.view.is_busy() && !self.refresh_pending;
@@ -117,8 +128,11 @@ fn worker(jobs: Receiver<Job>, events: Sender<Event>, ctx: egui::Context) {
             let text = format!("{error:#}");
             for job in jobs {
                 send(Event::Overview(Err(text.clone())));
-                if job != Job::Refresh {
-                    send(Event::Finished(Outcome::Failed(text.clone())));
+                match job {
+                    Job::Refresh => {}
+                    // Installing does not need the store.
+                    Job::Install => send(Event::Finished(install_and_relaunch())),
+                    _ => send(Event::Finished(Outcome::Failed(text.clone()))),
                 }
             }
             return;
@@ -163,6 +177,7 @@ fn run(switcher: &Switcher, job: &Job, progress: Progress<'_>) -> Outcome {
         Job::Remove { id } => switcher.remove(id),
         Job::Rename { id, label } => switcher.rename(id, label),
         Job::OpenClaude => switcher.open_claude(),
+        Job::Install => return install_and_relaunch(),
     };
     match result {
         Ok(message) => Outcome::Done(message),
@@ -170,4 +185,35 @@ fn run(switcher: &Switcher, job: &Job, progress: Progress<'_>) -> Outcome {
         Err(OpError::NotLoggedIn) => Outcome::NotLoggedIn(job.clone()),
         Err(OpError::Failed(error)) => Outcome::Failed(format!("{error:#}")),
     }
+}
+
+/// Copy this app into Applications and have that copy start once this one has quit.
+fn install_and_relaunch() -> Outcome {
+    #[cfg(target_os = "macos")]
+    {
+        let Some((bundle, _)) = install::running() else {
+            return Outcome::Failed(String::from(
+                "Không xác định được ứng dụng đang chạy từ đâu.",
+            ));
+        };
+        let targets = install::applications_dirs(dirs::home_dir().as_deref());
+        let installed = match install::install(&bundle, &targets) {
+            Ok(installed) => installed,
+            Err(error) => return Outcome::Failed(format!("Chưa cài được: {error:#}")),
+        };
+        let folder = installed
+            .parent()
+            .map(|folder| folder.display().to_string())
+            .unwrap_or_default();
+        match install::relaunch_when_done(&installed) {
+            Ok(()) => {
+                Outcome::Installed(format!("Đã cài vào {folder}. Ứng dụng đang mở lại từ đó…"))
+            }
+            Err(_) => Outcome::Done(format!(
+                "Đã cài vào {folder}. Hãy thoát ứng dụng này rồi mở lại nó từ {folder}."
+            )),
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    Outcome::Failed(String::from("Chỉ cần cài theo cách này trên macOS."))
 }
