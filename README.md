@@ -4,6 +4,14 @@ Chuyển nhanh giữa nhiều tài khoản Claude trong ứng dụng **Claude De
 
 **Tải về:** bản dựng sẵn cho macOS (`.dmg`) và Windows (`.exe`) nằm ở trang [Releases](../../releases/latest).
 
+## Cài trên macOS
+
+Mở file `.dmg` rồi kéo **AppSwitchClaude** thả lên biểu tượng **Applications** ngay trong cửa sổ đó. Nếu kéo thả trượt, Finder không chép gì và cũng không báo gì.
+
+Cách chắc chắn hơn: mở ứng dụng ngay trong file `.dmg`. Khi chưa được cài, ứng dụng hiện thẻ **"Chưa cài vào Applications"**. Bấm **Cài vào Applications** để nó tự chép vào Applications rồi mở lại từ đó; nó cũng thử đẩy ổ đĩa `.dmg` ra.
+
+Đừng dùng lâu dài bản chạy thẳng từ file `.dmg`. macOS chạy nó từ ổ đĩa ảo, hoặc từ một bản tạm nếu file được tải từ Internet. Cả hai đều mất khi đẩy ổ đĩa ra hay khởi động lại máy, và lúc đó ứng dụng trông như đã bị xoá. Danh sách tài khoản đã lưu không nằm trong ứng dụng nên không mất theo.
+
 ## Cách dùng
 
 1. **Lưu tài khoản đang đăng nhập.** Mở ứng dụng khi Claude Desktop đã đăng nhập. Thẻ trên cùng báo "Tài khoản chưa lưu": đặt tên (ví dụ *Công việc*) rồi bấm **Lưu tài khoản này**.
@@ -48,7 +56,7 @@ cargo build --release
 
 Các file trong `dist/` không được ký bằng chứng chỉ nhà phát triển, nên máy khác sẽ hỏi lại ở lần mở đầu tiên:
 
-- **macOS:** mở file `.dmg`, kéo ứng dụng vào Applications rồi mở. Nếu bị chặn, vào System Settings → Privacy & Security → **Open Anyway**.
+- **macOS:** mở ứng dụng trong file `.dmg`. Nếu bị chặn, vào System Settings → Privacy & Security → **Open Anyway**, rồi bấm **Cài vào Applications** trong ứng dụng.
 - **Windows:** nếu hiện "Windows protected your PC", bấm **More info** → **Run anyway**.
 
 ## Cách hoạt động
@@ -102,5 +110,6 @@ Trên Windows, nếu ứng dụng báo "Không mở được cửa sổ ứng d�
 | `src/claude_app.rs` | Tìm, thoát và mở Claude Desktop |
 | `src/paths.rs` | Tìm thư mục dữ liệu trên từng hệ điều hành |
 | `src/store.rs` | Danh sách tài khoản đã lưu |
+| `src/install.rs` | Nhận ra ứng dụng chạy từ ngoài Applications và tự cài vào đó (macOS) |
 | `src/ui/` | Cửa sổ (egui) và luồng chạy nền |
 | `assets/`, `scripts/make-icon.swift` | Biểu tượng ứng dụng, và script vẽ lại nó khi muốn đổi màu hay chữ |

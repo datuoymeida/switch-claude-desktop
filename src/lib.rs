@@ -4,12 +4,14 @@
 //! - [`session`], [`config_json`] and [`cookies`] know how Claude Desktop stores a login.
 //! - [`claude_app`] quits and launches the app; [`paths`] finds its data directory.
 //! - [`store`] is this tool's own list of saved accounts.
+//! - [`install`] puts the app into Applications on macOS when it runs from elsewhere.
 //! - `ui` is the window; it is only built with the `gui` feature, which is on by default.
 
 pub mod claude_app;
 pub mod config_json;
 pub mod cookies;
 pub mod fsutil;
+pub mod install;
 pub mod paths;
 pub mod session;
 pub mod store;

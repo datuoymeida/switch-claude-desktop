@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use app_switch_claude::cookies::SessionProbe;
 use app_switch_claude::fsutil::now_unix;
+use app_switch_claude::install::Location;
 use app_switch_claude::store::Account;
 use app_switch_claude::switcher::{AccountView, LiveSession, Overview};
 use app_switch_claude::ui::{Job, Outcome, View, style};
@@ -415,6 +416,104 @@ fn an_account_already_signed_out_at_startup_raises_no_alarm() {
     assert!(harness.query_by_label("Đóng").is_none());
 }
 
+/// Running from the disk image, the way the user's install went wrong: the window says the
+/// app is not installed and installs it on request.
+#[test]
+fn an_app_running_from_its_disk_image_offers_to_install_itself() {
+    let mut screen = screen(two_accounts());
+    screen.view.set_location(Some(Location::Volume));
+    let mut harness = harness(screen, Theme::Light);
+    settle(&mut harness);
+    harness.get_by_label("CHƯA CÀI VÀO APPLICATIONS");
+    harness.get_by_label(
+        "Ứng dụng đang chạy thẳng từ file .dmg nên chưa được cài. Bản này sẽ không còn khi ổ \
+         đĩa được đẩy ra hoặc khi khởi động lại máy.",
+    );
+    // The accounts are still there to use meanwhile.
+    harness.get_by_label("Chuyển");
+
+    harness.get_by_label("Cài vào Applications").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().jobs, [Job::Install]);
+    assert!(harness.state().view.is_busy());
+    assert!(!harness.state().view.wants_to_quit());
+}
+
+#[test]
+fn every_temporary_place_is_explained() {
+    for (location, text) in [
+        (
+            Location::Translocated,
+            "macOS đang chạy ứng dụng từ một bản tạm vì nó chưa được chép vào Applications. Bản \
+             tạm này sẽ không còn sau khi khởi động lại máy.",
+        ),
+        (
+            Location::Elsewhere(PathBuf::from("/Users/me/Downloads")),
+            "Ứng dụng đang chạy từ /Users/me/Downloads chứ không phải từ Applications, nên có \
+             thể không hiện trong danh sách ứng dụng của máy.",
+        ),
+    ] {
+        let mut screen = screen(two_accounts());
+        screen.view.set_location(Some(location));
+        let mut harness = harness(screen, Theme::Light);
+        settle(&mut harness);
+        harness.get_by_label(text);
+        harness.get_by_label("Cài vào Applications");
+    }
+}
+
+#[test]
+fn an_installed_app_says_nothing_about_installing() {
+    for location in [None, Some(Location::Installed)] {
+        let mut screen = screen(two_accounts());
+        screen.view.set_location(location);
+        let mut harness = harness(screen, Theme::Light);
+        settle(&mut harness);
+        assert!(
+            harness
+                .query_by_label("CHƯA CÀI VÀO APPLICATIONS")
+                .is_none()
+        );
+        assert!(harness.query_by_label("Cài vào Applications").is_none());
+    }
+}
+
+#[test]
+fn after_installing_the_window_hands_over_to_the_installed_copy() {
+    let mut screen = screen(two_accounts());
+    screen.view.set_location(Some(Location::Volume));
+    let mut harness = harness(screen, Theme::Light);
+    settle(&mut harness);
+    harness.get_by_label("Cài vào Applications").click();
+    settle(&mut harness);
+
+    harness.state_mut().view.job_finished(Outcome::Installed(
+        "Đã cài vào /Applications. Ứng dụng đang mở lại từ đó…".into(),
+    ));
+    settle(&mut harness);
+    assert!(harness.state().view.wants_to_quit());
+    assert!(harness.query_by_label("Cài vào Applications").is_none());
+    harness.get_by_label("Đã cài vào /Applications. Ứng dụng đang mở lại từ đó…");
+}
+
+#[test]
+fn a_failed_install_keeps_the_offer() {
+    let mut screen = screen(two_accounts());
+    screen.view.set_location(Some(Location::Volume));
+    let mut harness = harness(screen, Theme::Light);
+    settle(&mut harness);
+    harness.get_by_label("Cài vào Applications").click();
+    settle(&mut harness);
+
+    harness.state_mut().view.job_finished(Outcome::Failed(
+        "Chưa cài được: Không có quyền chép ứng dụng vào /Applications.".into(),
+    ));
+    settle(&mut harness);
+    assert!(!harness.state().view.wants_to_quit());
+    harness.get_by_label("Chưa cài được: Không có quyền chép ứng dụng vào /Applications.");
+    harness.get_by_label("Cài vào Applications");
+}
+
 /// Paint the main screens to PNG files for visual review.
 #[test]
 fn renders_previews() {
@@ -490,6 +589,13 @@ fn renders_previews() {
         Theme::Dark,
         screen(after_a_log_out_inside_claude()),
     ));
+
+    let mut from_image = screen(two_accounts());
+    from_image.view.set_location(Some(Location::Volume));
+    screens.push(("not-installed-light", Theme::Light, from_image));
+    let mut translocated = screen(two_accounts());
+    translocated.view.set_location(Some(Location::Translocated));
+    screens.push(("not-installed-dark", Theme::Dark, translocated));
 
     let mut stuck = screen(many());
     stuck
