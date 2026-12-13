@@ -5,6 +5,7 @@
 //! - [`claude_app`] quits and launches the app; [`paths`] finds its data directory.
 //! - [`store`] is this tool's own list of saved accounts.
 //! - [`install`] puts the app into Applications on macOS when it runs from elsewhere.
+//! - [`update`] replaces the app with the latest GitHub release when asked to.
 //! - `ui` is the window; it is only built with the `gui` feature, which is on by default.
 
 pub mod claude_app;
@@ -18,3 +19,4 @@ pub mod store;
 pub mod switcher;
 #[cfg(feature = "gui")]
 pub mod ui;
+pub mod update;

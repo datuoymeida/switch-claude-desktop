@@ -106,6 +106,56 @@ pub fn install(bundle: &Path, targets: &[PathBuf]) -> Result<PathBuf> {
     anyhow::bail!("Không có quyền chép ứng dụng vào {}.", tried.join(" hay "))
 }
 
+/// Put the app bundle at `new_bundle` in the place of the running bundle at `running`, for an
+/// update. The running bundle is moved aside to [`previous_copy`] rather than deleted: the
+/// process still runs from it, and the new version removes it once it has started.
+pub fn replace_running(new_bundle: &Path, running: &Path) -> Result<()> {
+    let dir = running
+        .parent()
+        .context("Không xác định được thư mục của ứng dụng.")?;
+    let name = running
+        .file_name()
+        .context("Không xác định được tên ứng dụng.")?;
+    let staging = dir.join(hidden(name, "installing"));
+    fsutil::remove_any(&staging)?;
+    if let Err(error) = fs::create_dir(&staging) {
+        return Err(not_allowed(error, dir));
+    }
+    let swapped = copy_verified(new_bundle, &staging).and_then(|()| {
+        let previous = previous_copy(running);
+        fsutil::remove_any(&previous)?;
+        fs::rename(running, &previous).map_err(|error| not_allowed(error, dir))?;
+        if let Err(error) = fs::rename(&staging, running) {
+            let _ = fs::rename(&previous, running);
+            return Err(not_allowed(error, dir));
+        }
+        Ok(())
+    });
+    if swapped.is_err() {
+        let _ = fsutil::remove_any(&staging);
+    }
+    swapped
+}
+
+/// Where an update keeps the copy it replaced, next to `path`, until the new version runs.
+pub fn previous_copy(path: &Path) -> PathBuf {
+    path.with_file_name(hidden(path.file_name().unwrap_or_default(), "previous"))
+}
+
+/// An error about changing `dir`, worded for the case macOS or the account forbids it.
+fn not_allowed(error: io::Error, dir: &Path) -> anyhow::Error {
+    if error.kind() == io::ErrorKind::PermissionDenied {
+        anyhow::anyhow!(
+            "Không có quyền thay ứng dụng trong {}. Nếu macOS hỏi, hãy cho phép AppSwitchClaude ở \
+             Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Quản lý ứng dụng, rồi thử lại.",
+            dir.display()
+        )
+    } else {
+        anyhow::Error::new(error)
+            .context(format!("Không thay được ứng dụng trong {}", dir.display()))
+    }
+}
+
 /// Install into `dir`. `Ok(None)` when this account may not write there.
 fn install_into(bundle: &Path, dir: &Path, name: &OsStr) -> Result<Option<PathBuf>> {
     let target = dir.join(name);
@@ -136,7 +186,7 @@ fn refused_or(error: io::Error, dir: &Path) -> Result<Option<PathBuf>> {
 }
 
 /// Copy the bundle into the existing, empty `staging` folder and check the result.
-fn copy_verified(bundle: &Path, staging: &Path) -> Result<()> {
+pub(crate) fn copy_verified(bundle: &Path, staging: &Path) -> Result<()> {
     // ditto keeps everything a code signature covers; `--noqtn` leaves out the quarantine
     // flag (see `install`).
     run(Command::new("/usr/bin/ditto")
@@ -174,7 +224,7 @@ fn replace(staging: &Path, target: &Path) -> Result<PathBuf> {
 }
 
 /// A hidden sibling name used while installing, such as `.AppSwitchClaude.app.old`.
-fn hidden(name: &OsStr, purpose: &str) -> String {
+pub(crate) fn hidden(name: &OsStr, purpose: &str) -> String {
     format!(".{}.{purpose}", name.to_string_lossy())
 }
 
@@ -185,7 +235,8 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-fn run(command: &mut Command) -> Result<()> {
+/// Run `command`; its error output becomes the error.
+pub(crate) fn run(command: &mut Command) -> Result<()> {
     let output = command
         .stdin(Stdio::null())
         .output()
@@ -274,11 +325,14 @@ fn mount_points(hdiutil_info: &str) -> Vec<PathBuf> {
 /// Whether the top level of `folder` holds an app with this app's bundle identifier.
 #[cfg_attr(not(unix), allow(dead_code))]
 fn holds_this_app(folder: &Path) -> bool {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return false;
-    };
-    entries.flatten().any(|entry| {
-        let path = entry.path();
+    app_in(folder).is_some()
+}
+
+/// The app with this app's bundle identifier at the top level of `folder`.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) fn app_in(folder: &Path) -> Option<PathBuf> {
+    let entries = fs::read_dir(folder).ok()?;
+    entries.flatten().map(|entry| entry.path()).find(|path| {
         path.extension().is_some_and(|ext| ext == "app")
             && fs::read(path.join("Contents").join("Info.plist")).is_ok_and(|plist| {
                 plist
@@ -649,6 +703,41 @@ mod tests {
             .arg("-u")
             .arg(&app)
             .status();
+        }
+
+        #[test]
+        fn an_update_replaces_the_running_copy_and_keeps_it_aside() {
+            let tmp = tempfile::tempdir().unwrap();
+            let apps = tmp.path().join("Applications");
+            fs::create_dir(&apps).unwrap();
+            let running = signed_bundle(&apps, "old");
+            let new = signed_bundle(&tmp.path().join("image"), "new");
+
+            replace_running(&new, &running).unwrap();
+            assert!(version(&running).contains("new"));
+            let previous = previous_copy(&running);
+            assert_eq!(previous, apps.join(".AppSwitchClaude.app.previous"));
+            assert!(version(&previous).contains("old"));
+            assert!(!apps.join(".AppSwitchClaude.app.installing").exists());
+        }
+
+        #[test]
+        fn a_broken_update_leaves_the_running_copy_alone() {
+            let tmp = tempfile::tempdir().unwrap();
+            let apps = tmp.path().join("Applications");
+            fs::create_dir(&apps).unwrap();
+            let running = signed_bundle(&apps, "old");
+            let new = signed_bundle(&tmp.path().join("image"), "new");
+            fs::write(
+                new.join("Contents").join("MacOS").join("AppSwitchClaude"),
+                b"x",
+            )
+            .unwrap();
+
+            assert!(replace_running(&new, &running).is_err());
+            assert!(version(&running).contains("old"));
+            assert!(!previous_copy(&running).exists());
+            assert!(leftovers(&apps).is_empty(), "{:?}", leftovers(&apps));
         }
 
         #[test]

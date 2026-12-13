@@ -514,6 +514,76 @@ fn a_failed_install_keeps_the_offer() {
     harness.get_by_label("Cài vào Applications");
 }
 
+#[test]
+fn the_window_shows_its_version_and_updates_on_request() {
+    let mut screen = screen(two_accounts());
+    screen.view.set_version("0.1.4", true);
+    let mut harness = harness(screen, Theme::Light);
+    settle(&mut harness);
+    harness.get_by_label("Phiên bản 0.1.4");
+
+    harness.get_by_label("Cập nhật ứng dụng").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().jobs, [Job::Update]);
+    assert!(harness.state().view.is_busy());
+
+    // The worker reports its steps, then hands over to the new version.
+    harness
+        .state_mut()
+        .view
+        .set_progress("Đang tải bản 0.1.5 (11.9 MB)…".into());
+    settle(&mut harness);
+    harness.get_by_label("Đang tải bản 0.1.5 (11.9 MB)…");
+    harness.state_mut().view.job_finished(Outcome::Installed(
+        "Đã cài bản 0.1.5. Ứng dụng đang mở lại…".into(),
+    ));
+    settle(&mut harness);
+    assert!(harness.state().view.wants_to_quit());
+}
+
+#[test]
+fn an_app_already_up_to_date_says_so_and_stays_open() {
+    let mut screen = screen(two_accounts());
+    screen.view.set_version("0.1.4", true);
+    let mut harness = harness(screen, Theme::Light);
+    settle(&mut harness);
+    harness.get_by_label("Cập nhật ứng dụng").click();
+    settle(&mut harness);
+    harness
+        .state_mut()
+        .view
+        .job_finished(Outcome::Done("Bạn đang dùng bản mới nhất (0.1.4).".into()));
+    settle(&mut harness);
+    harness.get_by_label("Bạn đang dùng bản mới nhất (0.1.4).");
+    assert!(!harness.state().view.wants_to_quit());
+    // It can be asked again.
+    harness.get_by_label("Cập nhật ứng dụng").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().jobs, [Job::Update, Job::Update]);
+}
+
+#[test]
+fn updating_waits_while_another_job_runs() {
+    let mut screen = screen(two_accounts());
+    screen.view.set_version("0.1.4", true);
+    let mut harness = harness(screen, Theme::Light);
+    harness.state_mut().view.job_started();
+    settle(&mut harness);
+    harness.get_by_label("Cập nhật ứng dụng").click();
+    settle(&mut harness);
+    assert!(harness.state().jobs.is_empty());
+}
+
+#[test]
+fn an_app_that_cannot_update_itself_only_shows_its_version() {
+    let mut screen = screen(two_accounts());
+    screen.view.set_version("0.1.4", false);
+    let mut harness = harness(screen, Theme::Light);
+    settle(&mut harness);
+    harness.get_by_label("Phiên bản 0.1.4");
+    assert!(harness.query_by_label("Cập nhật ứng dụng").is_none());
+}
+
 /// Paint the main screens to PNG files for visual review.
 #[test]
 fn renders_previews() {
@@ -589,6 +659,20 @@ fn renders_previews() {
         Theme::Dark,
         screen(after_a_log_out_inside_claude()),
     ));
+
+    let mut with_version = screen(two_accounts());
+    with_version.view.set_version("0.1.4", true);
+    with_version
+        .view
+        .job_finished(Outcome::Done("Bạn đang dùng bản mới nhất (0.1.4).".into()));
+    screens.push(("version-light", Theme::Light, with_version));
+    let mut updating = screen(two_accounts());
+    updating.view.set_version("0.1.4", true);
+    updating.view.job_started();
+    updating
+        .view
+        .set_progress("Đang tải bản 0.1.5 (11.9 MB)…".into());
+    screens.push(("updating-dark", Theme::Dark, updating));
 
     let mut from_image = screen(two_accounts());
     from_image.view.set_location(Some(Location::Volume));
