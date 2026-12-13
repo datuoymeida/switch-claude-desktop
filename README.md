@@ -35,7 +35,7 @@ cargo run --release              # chạy thử
 ./scripts/bundle-macos.sh        # tạo AppSwitchClaude.app (chip Apple và Intel) và file .dmg
 ```
 
-Kết quả: `target/release/bundle/AppSwitchClaude.app` để chạy ngay trên máy này, và `dist/macos/AppSwitchClaude.dmg` để đưa sang máy Mac khác.
+Kết quả là `dist/macos/AppSwitchClaude.dmg`. Trên máy này cũng cài từ file đó như mục [Cài trên macOS](#cài-trên-macos). Bản `.app` dựng ra nằm trong `target/release/bundle.noindex/`, thư mục mà Spotlight bỏ qua, nên danh sách ứng dụng của máy chỉ hiện bản đã cài.
 
 **Windows**, build ngay trên Windows (cần thêm "Build Tools for Visual Studio" với C++ build tools):
 
