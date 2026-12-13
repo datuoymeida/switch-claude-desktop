@@ -12,6 +12,15 @@ Cách chắc chắn hơn: mở ứng dụng ngay trong file `.dmg`. Khi chưa đ
 
 Đừng dùng lâu dài bản chạy thẳng từ file `.dmg`. macOS chạy nó từ ổ đĩa ảo, hoặc từ một bản tạm nếu file được tải từ Internet. Cả hai đều mất khi đẩy ổ đĩa ra hay khởi động lại máy, và lúc đó ứng dụng trông như đã bị xoá. Danh sách tài khoản đã lưu không nằm trong ứng dụng nên không mất theo.
 
+## Cập nhật
+
+Bấm **Cập nhật ứng dụng** ở cuối cửa sổ. Ứng dụng hỏi GitHub bản phát hành mới nhất. Nếu có bản mới hơn, nó tải file về, đối chiếu với mã SHA-256 mà GitHub công bố cho file đó, đặt bản mới vào chỗ bản đang chạy rồi tự mở lại bằng bản mới. Danh sách tài khoản đã lưu không bị ảnh hưởng.
+
+- **macOS:** tải file `.dmg` và lấy ứng dụng trong đó. Nếu ứng dụng chưa nằm trong Applications thì bản mới được cài vào Applications.
+- **Windows:** tải file `.exe` mới và thay file đang chạy ngay tại chỗ của nó.
+
+Nút này có từ bản 0.1.4; bản cũ hơn cần tải bản mới từ trang Releases một lần.
+
 ## Cách dùng
 
 1. **Lưu tài khoản đang đăng nhập.** Mở ứng dụng khi Claude Desktop đã đăng nhập. Thẻ trên cùng báo "Tài khoản chưa lưu": đặt tên (ví dụ *Công việc*) rồi bấm **Lưu tài khoản này**.
@@ -67,7 +76,7 @@ Claude Desktop là ứng dụng Electron: "đang đăng nhập" nghĩa là thư 
 - **Chuyển** bằng cách: thoát Claude → lưu lại phiên đang dùng (token và cookie thay đổi theo thời gian, bản mới nhất mới chắc chắn dùng được) → chép phiên của tài khoản kia vào → mở Claude.
 - Không đụng tới phần dùng chung: cache, extension, cấu hình MCP (`claude_desktop_config.json`), các thiết lập khác trong `config.json`.
 
-Cookie và token **không bao giờ được giải mã**. Chúng vẫn được mã hoá bằng khoá do hệ điều hành giữ (Keychain trên macOS, DPAPI trên Windows), nên bản lưu chỉ dùng được trên chính máy và tài khoản người dùng này. Ứng dụng không kết nối mạng.
+Cookie và token **không bao giờ được giải mã**. Chúng vẫn được mã hoá bằng khoá do hệ điều hành giữ (Keychain trên macOS, DPAPI trên Windows), nên bản lưu chỉ dùng được trên chính máy và tài khoản người dùng này. Ứng dụng chỉ kết nối mạng khi bạn bấm **Cập nhật ứng dụng**: nó hỏi GitHub bản mới nhất và tải file về qua công cụ `curl` của hệ điều hành, không gửi dữ liệu nào của bạn.
 
 | | Dữ liệu Claude Desktop | Kho của ứng dụng này |
 |---|---|---|
@@ -79,7 +88,8 @@ Cookie và token **không bao giờ được giải mã**. Chúng vẫn được
 
 - Phiên đăng nhập của Claude có hạn (khoảng 4 tuần). Ứng dụng hiện ngày hết hạn; khi hết, bấm **Chuyển** sang tài khoản đó rồi đăng nhập lại trong Claude là bản lưu được làm mới.
 - Mỗi lúc Claude Desktop chỉ dùng một tài khoản; chuyển tài khoản là khởi động lại Claude (vài giây).
-- Ứng dụng không hỏi được máy chủ xem một phiên đã lưu còn sống không (nó không kết nối mạng và không giải mã cookie). Nó chỉ biết phiên đã chết khi thấy Claude tự đăng xuất tài khoản đó, hoặc thấy Claude đang đăng nhập một tài khoản khác mà không qua ứng dụng. Một phiên bị huỷ từ nơi khác (ví dụ "đăng xuất mọi thiết bị" trên web) chỉ lộ ra khi chuyển sang: Claude hiện màn hình đăng nhập và ứng dụng báo lại sau vài giây.
+- Ứng dụng không hỏi được máy chủ xem một phiên đã lưu còn sống không (nó không hỏi máy chủ của Claude và không giải mã cookie). Nó chỉ biết phiên đã chết khi thấy Claude tự đăng xuất tài khoản đó, hoặc thấy Claude đang đăng nhập một tài khoản khác mà không qua ứng dụng. Một phiên bị huỷ từ nơi khác (ví dụ "đăng xuất mọi thiết bị" trên web) chỉ lộ ra khi chuyển sang: Claude hiện màn hình đăng nhập và ứng dụng báo lại sau vài giây.
+- Bản cập nhật không được ký bằng chứng chỉ nhà phát triển. Ứng dụng tin file tải từ trang Releases của repo này qua HTTPS và mã SHA-256 GitHub công bố cho file đó; ai có quyền phát hành trên repo thì phát hành được bản cập nhật.
 - Trên Windows không có cách yêu cầu Claude tự thoát khi nó thu về khay hệ thống, nên ứng dụng phải kết thúc tiến trình Claude. Việc đang làm dở trong Claude lúc bấm chuyển có thể mất.
 - Nếu Claude Desktop đổi cách lưu phiên ở một bản cập nhật sau này, ứng dụng cần được cập nhật theo.
 
@@ -111,5 +121,6 @@ Trên Windows, nếu ứng dụng báo "Không mở được cửa sổ ứng d�
 | `src/paths.rs` | Tìm thư mục dữ liệu trên từng hệ điều hành |
 | `src/store.rs` | Danh sách tài khoản đã lưu |
 | `src/install.rs` | Nhận ra ứng dụng chạy từ ngoài Applications và tự cài vào đó (macOS) |
+| `src/update.rs` | Tìm bản mới trên GitHub, tải, kiểm SHA-256 và thay bản đang chạy |
 | `src/ui/` | Cửa sổ (egui) và luồng chạy nền |
 | `assets/`, `scripts/make-icon.swift` | Biểu tượng ứng dụng, và script vẽ lại nó khi muốn đổi màu hay chữ |

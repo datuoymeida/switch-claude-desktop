@@ -69,6 +69,8 @@ pub enum Job {
     OpenClaude,
     /// Copy the running app into Applications (macOS).
     Install,
+    /// Replace the app with the latest release, if it is newer.
+    Update,
 }
 
 impl Job {
@@ -82,7 +84,8 @@ impl Job {
             | Job::Remove { .. }
             | Job::Rename { .. }
             | Job::OpenClaude
-            | Job::Install => {}
+            | Job::Install
+            | Job::Update => {}
         }
         self
     }
@@ -108,7 +111,8 @@ pub enum Outcome {
     ClaudeStillRunning(Job),
     /// No login was found in Claude. The user decides whether to save anyway.
     NotLoggedIn(Job),
-    /// The app was copied into Applications and that copy starts once this window closes.
+    /// A new copy of the app is in place (installed or updated) and starts once this window
+    /// closes.
     Installed(String),
 }
 
@@ -166,6 +170,10 @@ pub struct View {
     uninstalled: Option<Location>,
     /// The window should close: the installed copy takes over.
     quit: bool,
+    /// The version of this build, shown at the bottom.
+    version: String,
+    /// This copy can replace itself with a newer release.
+    can_update: bool,
 }
 
 impl View {
@@ -177,6 +185,12 @@ impl View {
     /// Applications folder, it offers to install the app.
     pub fn set_location(&mut self, location: Option<Location>) {
         self.uninstalled = location.filter(|location| *location != Location::Installed);
+    }
+
+    /// Show this build's version, and the update button when the app can update itself.
+    pub fn set_version(&mut self, version: &str, can_update: bool) {
+        self.version = version.to_owned();
+        self.can_update = can_update;
     }
 
     /// Whether the window should close now, to let the installed copy start.
@@ -258,6 +272,8 @@ impl View {
             dialog,
             uninstalled,
             quit: _,
+            version,
+            can_update,
         } = self;
 
         let bar = Frame::new()
@@ -268,6 +284,9 @@ impl View {
             .show_separator_line(false)
             .show(ui, |ui| {
                 status_bar(ui, &palette, busy.as_deref(), notice);
+                if !version.is_empty() {
+                    version_row(ui, &palette, version, *can_update, busy.is_none(), &mut job);
+                }
             });
 
         let body = Frame::new().fill(palette.background).inner_margin(Margin {
@@ -644,6 +663,38 @@ fn status_bar(ui: &mut Ui, palette: &Palette, busy: Option<&str>, notice: &mut O
             .color(palette.muted),
         )
         .wrap(),
+    );
+}
+
+/// This build's version, and the button that updates it.
+fn version_row(
+    ui: &mut Ui,
+    palette: &Palette,
+    version: &str,
+    can_update: bool,
+    enabled: bool,
+    job: &mut Option<Job>,
+) {
+    Sides::new().show(
+        ui,
+        |ui| {
+            ui.label(
+                RichText::new(format!("Phiên bản {version}"))
+                    .small()
+                    .color(palette.muted),
+            );
+        },
+        |ui| {
+            if !can_update {
+                return;
+            }
+            let button = ui
+                .add_enabled(enabled, Button::new("Cập nhật ứng dụng").small())
+                .on_hover_text("Tìm bản mới trên GitHub; có thì tải về, cài và mở lại");
+            if button.clicked() {
+                *job = Some(Job::Update);
+            }
+        },
     );
 }
 

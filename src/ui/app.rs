@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use super::{Job, Outcome, View, style};
 use crate::install;
 use crate::switcher::{OpError, Overview, Progress, SaveOptions, Switcher};
+use crate::update;
 
 /// How often the state of Claude is re-read while the window is idle.
 const REFRESH_EVERY: Duration = Duration::from_secs(2);
@@ -50,6 +51,7 @@ impl App {
         let _ = jobs.send(Job::Refresh);
         let mut view = View::default();
         view.set_location(install::running().map(|(_, location)| location));
+        view.set_version(update::CURRENT_VERSION, update::supported());
         Self {
             view,
             jobs: Some(jobs),
@@ -121,7 +123,16 @@ fn worker(jobs: Receiver<Job>, events: Sender<Event>, ctx: egui::Context) {
         ctx.request_repaint();
     };
 
-    let switcher = match Switcher::for_this_machine() {
+    // First, as the new version after an update: clear away the copy it replaced. On Windows
+    // this also waits for the old process to end and release the account store.
+    let update_note = update::running_target()
+        .and_then(|running| update::finish_update(&running, Duration::from_secs(30)));
+    let just_updated = update_note.is_some();
+    if let Some(note) = update_note {
+        send(Event::Finished(Outcome::Done(note)));
+    }
+
+    let switcher = match open_store(just_updated) {
         Ok(switcher) => switcher,
         Err(error) => {
             // Nothing can work without the store; keep answering so the window says why.
@@ -130,8 +141,12 @@ fn worker(jobs: Receiver<Job>, events: Sender<Event>, ctx: egui::Context) {
                 send(Event::Overview(Err(text.clone())));
                 match job {
                     Job::Refresh => {}
-                    // Installing does not need the store.
+                    // Installing and updating do not need the store.
                     Job::Install => send(Event::Finished(install_and_relaunch())),
+                    Job::Update => {
+                        let progress = |text: &str| send(Event::Progress(text.to_owned()));
+                        send(Event::Finished(update_and_restart(&progress)));
+                    }
                     _ => send(Event::Finished(Outcome::Failed(text.clone()))),
                 }
             }
@@ -178,12 +193,25 @@ fn run(switcher: &Switcher, job: &Job, progress: Progress<'_>) -> Outcome {
         Job::Rename { id, label } => switcher.rename(id, label),
         Job::OpenClaude => switcher.open_claude(),
         Job::Install => return install_and_relaunch(),
+        Job::Update => return update_and_restart(progress),
     };
     match result {
         Ok(message) => Outcome::Done(message),
         Err(OpError::ClaudeStillRunning) => Outcome::ClaudeStillRunning(job.clone()),
         Err(OpError::NotLoggedIn) => Outcome::NotLoggedIn(job.clone()),
         Err(OpError::Failed(error)) => Outcome::Failed(format!("{error:#}")),
+    }
+}
+
+/// The switcher for this machine. Right after an update the old version may still be
+/// letting go of the account store, so the new one tries again for a few seconds.
+fn open_store(just_updated: bool) -> anyhow::Result<Switcher> {
+    let deadline = Instant::now() + Duration::from_secs(if just_updated { 15 } else { 0 });
+    loop {
+        match Switcher::for_this_machine() {
+            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(250)),
+            result => return result,
+        }
     }
 }
 
@@ -216,4 +244,17 @@ fn install_and_relaunch() -> Outcome {
     }
     #[cfg(not(target_os = "macos"))]
     Outcome::Failed(String::from("Chỉ cần cài theo cách này trên macOS."))
+}
+
+/// Replace this app with the latest release if it is newer, and start that once this quits.
+fn update_and_restart(progress: Progress<'_>) -> Outcome {
+    match update::update_now(progress) {
+        Ok(update::Updated::Current(version)) => {
+            Outcome::Done(format!("Bạn đang dùng bản mới nhất ({version})."))
+        }
+        Ok(update::Updated::Restarting(version)) => {
+            Outcome::Installed(format!("Đã cài bản {version}. Ứng dụng đang mở lại…"))
+        }
+        Err(error) => Outcome::Failed(format!("Chưa cập nhật được: {error:#}")),
+    }
 }
